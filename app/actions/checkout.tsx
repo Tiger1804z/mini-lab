@@ -54,6 +54,10 @@ export async function createCheckoutSession(input: CreateCheckoutSessionInput): 
         throw new Error("Le panier est vide");
     }
 
+    if (cart.userId !== userId) {
+        throw new Error("Ce panier ne correspond pas a l'utilisateur demo");
+    }
+
     // transformer les articles du panier en format attendu par Stripe
     const lineItems = cart.items.map((item) => {
         const priceInCents = Math.round(Number(item.product.price) * 100);
@@ -64,15 +68,36 @@ export async function createCheckoutSession(input: CreateCheckoutSessionInput): 
 
         return {
             price_data: {
-            currency: "cad",
-            product_data: {
-                name: item.product.name,
-                description: item.product.description ?? undefined,
-            },
-            unit_amount: priceInCents,
+                currency: "cad",
+                product_data: {
+                    name: item.product.name,
+                    description: item.product.description ?? undefined,
+                },
+                unit_amount: priceInCents,
             },
             quantity: item.quantity,
         };
-        });
+    });
 
+    const baseUrl =
+        process.env.NEXT_PUBLIC_APP_URL ??
+        process.env.APP_URL ??
+        "http://localhost:3000";
+
+    const session = await stripe.checkout.sessions.create({
+        mode: "payment",
+        line_items: lineItems,
+        success_url: `${baseUrl}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${baseUrl}/checkout/cancel`,
+        metadata: {
+            cartId: cart.id,
+            userId,
+        },
+    });
+
+    if (!session.url) {
+        throw new Error("Stripe n'a pas retourne d'URL de paiement");
+    }
+
+    redirect(session.url);
 }
